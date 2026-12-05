@@ -3,6 +3,7 @@ package fr.insee.onyxia.api.services;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,8 +20,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(classes = {JsonSchemaResolutionService.class, JsonSchemaRegistryService.class})
-@TestPropertySource(properties = "schema.disabled=ide/ingress.json,nodeSelector.json")
-class JsonSchemaDisabledSchemasTest {
+@TestPropertySource(properties = "schema.bundled.enabled=false")
+class JsonSchemaBundledSchemasDisabledTest {
 
     @TempDir static Path externalDirectory;
 
@@ -41,25 +42,21 @@ class JsonSchemaDisabledSchemasTest {
     @Autowired JsonSchemaRegistryService registryService;
 
     @Test
-    void disabledBundledSchemaIsNotLoaded() {
+    void bundledSchemasAreNotLoaded() {
         assertNull(registryService.getSchema(List.of(), "ide/ingress.json"));
+        assertNull(registryService.getSchema(List.of(), "ide/resources.json"));
+        assertNull(registryService.getSchema(List.of(), "tolerations.json"));
     }
 
     @Test
-    void externalSchemaIsNotAffectedByTheDisabledList() {
+    void externalSchemasAreStillLoaded() {
         JsonNode nodeSelector = registryService.getSchema(List.of(), "nodeSelector.json");
         assertNotNull(nodeSelector);
         assertEquals("External Node Selector", nodeSelector.path("title").asString());
     }
 
     @Test
-    void otherBundledSchemasAreStillLoaded() {
-        assertNotNull(registryService.getSchema(List.of(), "ide/resources.json"));
-        assertNotNull(registryService.getSchema(List.of(), "tolerations.json"));
-    }
-
-    @Test
-    void resolutionKeepsLocalSchemaWhenReferenceIsDisabled() throws IOException {
+    void resolutionKeepsLocalSchemaForMissingReference() throws IOException {
         JsonNode schema =
                 mapper.readTree(
                         """
@@ -80,5 +77,31 @@ class JsonSchemaDisabledSchemasTest {
 
         assertEquals("ide/ingress.json", ingress.at("/x-onyxia/overwriteSchemaWith").asString());
         assertEquals("chart-example.local", ingress.at("/default/hostname").asString());
+    }
+
+    @Test
+    void resolutionStillAppliesExternalSchema() throws IOException {
+        JsonNode schema =
+                mapper.readTree(
+                        """
+                        {
+                          "type": "object",
+                          "properties": {
+                            "nodeSelector": {
+                              "type": "object",
+                              "default": {},
+                              "x-onyxia": {"overwriteSchemaWith": "nodeSelector.json"}
+                            }
+                          }
+                        }
+                        """);
+
+        JsonNode nodeSelector =
+                resolutionService
+                        .resolveReferences(schema, List.of())
+                        .at("/properties/nodeSelector");
+
+        assertEquals("External Node Selector", nodeSelector.path("title").asString());
+        assertTrue(nodeSelector.at("/x-onyxia/overwriteSchemaWith").isMissingNode());
     }
 }
