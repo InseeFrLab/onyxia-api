@@ -7,9 +7,14 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -20,6 +25,9 @@ import tools.jackson.databind.ObjectMapper;
 public class JsonSchemaRegistryService {
 
     private static final String SCHEMA_DIRECTORY = "/schemas"; // Resource directory
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(JsonSchemaRegistryService.class);
+
     private final ObjectMapper objectMapper;
     private final Map<String, JsonNode> schemaRegistry;
     // Role-based schema registry (Map of Maps)
@@ -30,6 +38,9 @@ public class JsonSchemaRegistryService {
 
     @Value("${role.schema.directory:/role-schemas}") // External directory for role-based schemas
     private String roleSchemaDirectory;
+
+    @Value("${schema.disabled:}") // Comma-separated list of bundled schema keys to disable
+    private String disabledSchemas;
 
     public JsonSchemaRegistryService() {
         this.objectMapper = new ObjectMapper();
@@ -52,9 +63,24 @@ public class JsonSchemaRegistryService {
     private void loadResourceSchemas() throws IOException, URISyntaxException {
         Path resourcePath =
                 Paths.get(JsonSchemaRegistryService.class.getResource(SCHEMA_DIRECTORY).toURI());
+        Set<String> disabled = disabledBundledSchemas();
         Files.walk(resourcePath)
                 .filter(Files::isRegularFile)
-                .forEach(path -> loadSchema(resourcePath, path));
+                .forEach(path -> {
+                    String key = generateKey(resourcePath, path);
+                    if (disabled.contains(key)) {
+                        LOGGER.debug("Skipping disabled bundled schema: {}", key);
+                        return;
+                    }
+                    loadSchema(resourcePath, path);
+                });
+    }
+
+    private Set<String> disabledBundledSchemas() {
+        return Arrays.stream(disabledSchemas.split(","))
+                .map(String::trim)
+                .filter(schema -> !schema.isEmpty())
+                .collect(Collectors.toSet());
     }
 
     private void loadExternalSchemas() throws IOException {
