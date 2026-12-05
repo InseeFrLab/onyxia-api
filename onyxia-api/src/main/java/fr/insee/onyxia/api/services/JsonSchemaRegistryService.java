@@ -10,6 +10,8 @@ import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -20,6 +22,9 @@ import tools.jackson.databind.ObjectMapper;
 public class JsonSchemaRegistryService {
 
     private static final String SCHEMA_DIRECTORY = "/schemas"; // Resource directory
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(JsonSchemaRegistryService.class);
+
     private final ObjectMapper objectMapper;
     private final Map<String, JsonNode> schemaRegistry;
     // Role-based schema registry (Map of Maps)
@@ -31,6 +36,9 @@ public class JsonSchemaRegistryService {
     @Value("${role.schema.directory:/role-schemas}") // External directory for role-based schemas
     private String roleSchemaDirectory;
 
+    @Value("${schema.bundled.enabled:true}") // Whether to load bundled schemas from resources
+    private boolean bundledSchemasEnabled;
+
     public JsonSchemaRegistryService() {
         this.objectMapper = new ObjectMapper();
         this.schemaRegistry = new HashMap<>();
@@ -39,8 +47,12 @@ public class JsonSchemaRegistryService {
 
     @PostConstruct
     private void loadSchemas() throws IOException, URISyntaxException {
-        // Load initial schemas from resources
-        loadResourceSchemas();
+        // Load initial schemas from resources, unless bundled schemas are disabled
+        if (bundledSchemasEnabled) {
+            loadResourceSchemas();
+        } else {
+            LOGGER.debug("Bundled schemas are disabled, skipping resource schemas");
+        }
 
         // Load schemas from the external directory if it exists
         loadExternalSchemas();
